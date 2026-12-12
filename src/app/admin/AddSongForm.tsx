@@ -24,11 +24,11 @@ export function AddSongForm() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400">Artist</span>
-          <input ref={artistRef} name="artist" required maxLength={200} autoComplete="off" className={inputClass} />
+          <input suppressHydrationWarning ref={artistRef} name="artist" required maxLength={200} autoComplete="off" className={inputClass} />
         </label>
         <label className="block">
           <span className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400">Title</span>
-          <input name="title" required maxLength={200} autoComplete="off" className={inputClass} />
+          <input suppressHydrationWarning name="title" required maxLength={200} autoComplete="off" className={inputClass} />
         </label>
       </div>
       <button

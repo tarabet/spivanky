@@ -19,6 +19,7 @@ export function LyricsEditor({ initial, save }: { initial: string; save: SaveAct
             Markdown — blank line = new stanza, <code>&gt; </code> = chorus, <code>**Приспів**</code> = label
           </span>
           <textarea
+            suppressHydrationWarning // browser extensions add attributes before hydration
             name="lyrics"
             value={text}
             onChange={(e) => setText(e.target.value)}

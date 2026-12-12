@@ -37,6 +37,9 @@ export function SongList({ songs }: { songs: SongListItem[] }) {
     <>
       <div className="sticky top-0 z-10 bg-background/95 px-4 py-3 backdrop-blur">
         <input
+          // Browser extensions (password managers, form fillers) add attributes such as
+          // __gcruniqueid before React hydrates; ignore those instead of erroring.
+          suppressHydrationWarning
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
