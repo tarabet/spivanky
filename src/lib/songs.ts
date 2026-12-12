@@ -1,0 +1,27 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { cache } from "react";
+import { db } from "@/db";
+import { PUBLIC_STATUSES, songs } from "@/db/schema";
+
+const collator = new Intl.Collator(["uk", "en"], { sensitivity: "base", numeric: true });
+
+export type SongListItem = { id: number; artist: string; title: string };
+
+/** Songs with lyrics, sorted artist → title (Ukrainian-aware collation). */
+export async function getPublicSongs(): Promise<SongListItem[]> {
+  const rows = await db
+    .select({ id: songs.id, artist: songs.artist, title: songs.title })
+    .from(songs)
+    .where(inArray(songs.lyricsStatus, [...PUBLIC_STATUSES]));
+  return rows.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title));
+}
+
+/** One public song with lyrics, or null. Cached per request (page + metadata share it). */
+export const getPublicSong = cache(async (id: number) => {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const [song] = await db
+    .select({ id: songs.id, artist: songs.artist, title: songs.title, lyricsMd: songs.lyricsMd })
+    .from(songs)
+    .where(and(eq(songs.id, id), inArray(songs.lyricsStatus, [...PUBLIC_STATUSES])));
+  return song?.lyricsMd ? { ...song, lyricsMd: song.lyricsMd } : null;
+});

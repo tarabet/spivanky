@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { LYRICS_STATUSES, type LyricsStatus, songs } from "@/db/schema";
 import { AddSongForm } from "./AddSongForm";
 
-export const metadata: Metadata = { title: "Admin · Spivanky" };
+export const metadata: Metadata = { title: "Admin" };
 
 export default function AdminPage(props: PageProps<"/admin">) {
   return (

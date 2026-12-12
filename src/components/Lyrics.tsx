@@ -28,7 +28,7 @@ const components: Components = {
 
 export function Lyrics({ markdown, className = "" }: { markdown: string; className?: string }) {
   return (
-    <div className={`leading-relaxed ${className}`}>
+    <div className={`leading-normal ${className}`}>
       <Markdown remarkPlugins={[remarkBreaks]} components={components}>
         {markdown}
       </Markdown>

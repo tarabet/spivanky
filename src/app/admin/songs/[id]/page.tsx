@@ -11,7 +11,7 @@ import { deleteSong, markReviewed, resetForRefetch, saveLyrics } from "../../act
 import { LyricsEditor } from "./LyricsEditor";
 import { SongActions } from "./SongActions";
 
-export const metadata: Metadata = { title: "Edit song · Spivanky admin" };
+export const metadata: Metadata = { title: "Edit song · Admin" };
 
 export default function EditSongPage(props: PageProps<"/admin/songs/[id]">) {
   return (
