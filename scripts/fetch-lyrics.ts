@@ -6,18 +6,25 @@
 //   npm run lyrics:fetch -- --limit 10
 //   npm run lyrics:fetch -- --dry-run --show # print results (and full text), write nothing
 //   npm run lyrics:fetch -- --model <name>   # override LLM_MODEL for this run
+//   npm run lyrics:fetch -- --languages-only # only fill in missing languages, fetch nothing
 //
 // Order per song: LRCLIB exact → LRCLIB search → LLM recall (needs_review) → not_found.
 // LRCLIB text is formatted by the LLM (choruses → blockquotes); if the formatted text
 // differs from the source by even one word, the unformatted text is saved instead.
 // Each song is written on its own, so Ctrl-C is safe and a re-run continues.
+//
+// Language (Ukrainian / English / Other, for the filter on the public list) is detected
+// from the saved lyrics text, without an LLM call. A language set in /admin is never
+// overwritten. Every run also fills in the language of songs that already have lyrics
+// but none set yet (e.g. songs added before the language column existed).
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { parseArgs } from "node:util";
 import postgres from "postgres";
 import * as schema from "../src/db/schema";
 import { type LyricsStatus, type Song, songs } from "../src/db/schema";
+import { detectLanguage, LANGUAGE_LABELS } from "../src/lib/language";
 import { lyricWords, normalizeLyrics, sameWords } from "../src/lib/lyrics/normalize";
 import { findOnLrclib } from "./sources/lrclib";
 import { Llm, llmConfigFromEnv } from "./sources/llm";
@@ -35,6 +42,7 @@ const { values: args } = parseArgs({
     "dry-run": { type: "boolean", default: false },
     show: { type: "boolean", default: false },
     model: { type: "string" },
+    "languages-only": { type: "boolean", default: false },
   },
   strict: true,
 });
@@ -97,6 +105,9 @@ async function main() {
   const llm = llmConfig ? new Llm(llmConfig) : null;
 
   try {
+    await fillMissingLanguages(db, dryRun);
+    if (args["languages-only"]) return;
+
     let todo: Song[];
     if (args.id) {
       const id = Number(args.id);
@@ -143,7 +154,9 @@ async function main() {
 
       const key = outcome.kind === "skip" ? "skipped" : outcome.status;
       counts[key] = (counts[key] ?? 0) + 1;
-      console.log(`    → ${key}: ${outcome.detail}`);
+      // Only when no language is set yet; the SQL below re-checks that at write time.
+      const detected = outcome.kind === "write" && outcome.lyrics && !song.language ? detectLanguage(outcome.lyrics) : null;
+      console.log(`    → ${key}: ${outcome.detail}${detected ? `, language ${LANGUAGE_LABELS[detected]}` : ""}`);
 
       if (outcome.kind === "write" && outcome.lyrics) {
         const lines = outcome.lyrics.split("\n");
@@ -164,6 +177,7 @@ async function main() {
           fetchAttempts: sql`${songs.fetchAttempts} + 1`,
           lastError: outcome.note,
           ...(isError ? {} : { lyricsMd: outcome.lyrics, lyricsSource: outcome.source }),
+          ...(detected ? { language: sql`coalesce(${songs.language}, ${detected}::song_language)` } : {}),
         })
         .where(and(eq(songs.id, song.id), eq(songs.lyricsStatus, song.lyricsStatus)))
         .returning({ id: songs.id });
@@ -179,6 +193,30 @@ async function main() {
   } finally {
     await client.end();
   }
+}
+
+/** Songs with lyrics but no language yet: detect it from the text. No network, no LLM. */
+async function fillMissingLanguages(db: ReturnType<typeof drizzle<typeof schema>>, dryRun: boolean) {
+  const rows = await db
+    .select({ id: songs.id, artist: songs.artist, title: songs.title, lyricsMd: songs.lyricsMd })
+    .from(songs)
+    .where(and(isNull(songs.language), isNotNull(songs.lyricsMd)));
+  if (rows.length === 0) return;
+
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    const language = detectLanguage(row.lyricsMd ?? "");
+    const label = language ? LANGUAGE_LABELS[language] : "unknown (too short)";
+    counts[label] = (counts[label] ?? 0) + 1;
+    console.log(`  #${row.id} ${row.artist} — ${row.title}: ${label}`);
+    if (!language || dryRun) continue;
+    await db
+      .update(songs)
+      .set({ language })
+      .where(and(eq(songs.id, row.id), isNull(songs.language)));
+  }
+  const summary = Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ");
+  console.log(`Language ${dryRun ? "would be set" : "set"} for ${rows.length} song(s) that already had lyrics: ${summary}\n`);
 }
 
 main().catch((err) => {

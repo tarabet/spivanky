@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { LANGUAGE_LABELS, SONG_LANGUAGES } from "@/lib/language";
 import { addSong, type FormState } from "./actions";
 
 const inputClass =
@@ -21,7 +22,7 @@ export function AddSongForm() {
 
   return (
     <form ref={formRef} action={action} className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
         <label className="block">
           <span className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400">Artist</span>
           <input suppressHydrationWarning ref={artistRef} name="artist" required maxLength={200} autoComplete="off" className={inputClass} />
@@ -29,6 +30,17 @@ export function AddSongForm() {
         <label className="block">
           <span className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400">Title</span>
           <input suppressHydrationWarning name="title" required maxLength={200} autoComplete="off" className={inputClass} />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm text-zinc-600 dark:text-zinc-400">Language</span>
+          <select name="language" defaultValue="" className={inputClass}>
+            <option value="">Detect from lyrics</option>
+            {SONG_LANGUAGES.map((l) => (
+              <option key={l} value={l}>
+                {LANGUAGE_LABELS[l]}
+              </option>
+            ))}
+          </select>
         </label>
       </div>
       <button

@@ -11,6 +11,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { isAdminAuthorized } from "@/lib/adminAuth";
+import { isSongLanguage } from "@/lib/language";
 
 export type FormState = { ok: boolean; message: string } | null;
 
@@ -47,6 +48,10 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
   await requireAdmin();
   const artist = clean(formData.get("artist"));
   const title = clean(formData.get("title"));
+  // "" = detect from the lyrics later (lyrics script); anything else must be a known language.
+  const rawLanguage = clean(formData.get("language"));
+  if (rawLanguage && !isSongLanguage(rawLanguage)) return { ok: false, message: "Unknown language." };
+  const language = isSongLanguage(rawLanguage) ? rawLanguage : null;
 
   if (!artist || !title) return { ok: false, message: "Artist and title are both required." };
   if (artist.length > MAX_NAME || title.length > MAX_NAME) {
@@ -54,7 +59,7 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
   }
 
   try {
-    await db.insert(songs).values({ artist, title });
+    await db.insert(songs).values({ artist, title, language });
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, message: `“${artist} — ${title}” is already in the list.` };
     console.error("addSong failed", err);
@@ -83,6 +88,19 @@ export async function saveLyrics(id: number, _prev: FormState, formData: FormDat
 
   revalidateAll();
   return { ok: true, message: "Saved. Status is now “manual”; the script will never overwrite it." };
+}
+
+/** Set the language by hand; "" clears it so the lyrics script detects it again. */
+export async function setLanguage(id: number, formData: FormData) {
+  await requireAdmin();
+  const songId = parseId(id);
+  const raw = clean(formData.get("language"));
+  if (raw && !isSongLanguage(raw)) throw new Error("Unknown language");
+  await db
+    .update(songs)
+    .set({ language: isSongLanguage(raw) ? raw : null })
+    .where(eq(songs.id, songId));
+  revalidateAll();
 }
 
 export async function markReviewed(id: number) {

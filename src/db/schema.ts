@@ -8,6 +8,10 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+// Relative import: drizzle-kit loads this file without the "@/" path alias.
+import { SONG_LANGUAGES } from "../lib/language";
+
+export { SONG_LANGUAGES, type SongLanguage } from "../lib/language";
 
 // Song status. The status doubles as the "already fetched" flag: the lyrics
 // script only picks up `pending` songs by default.
@@ -27,6 +31,10 @@ export const PUBLIC_STATUSES = ["found", "needs_review", "manual"] as const sati
 
 export const lyricsStatus = pgEnum("lyrics_status", LYRICS_STATUSES);
 
+// Song language, for the filter on the public list. null = not known yet: the lyrics
+// script detects it from the lyrics; in /admin it can be set by hand.
+export const songLanguage = pgEnum("song_language", SONG_LANGUAGES);
+
 export const songs = pgTable(
   "songs",
   {
@@ -36,6 +44,7 @@ export const songs = pgTable(
     lyricsMd: text("lyrics_md"),
     lyricsStatus: lyricsStatus("lyrics_status").notNull().default("pending"),
     lyricsSource: text("lyrics_source"), // lrclib | llm:<model> | manual
+    language: songLanguage("language"), // null until detected or set in /admin
     fetchAttempts: integer("fetch_attempts").notNull().default(0),
     lastError: text("last_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

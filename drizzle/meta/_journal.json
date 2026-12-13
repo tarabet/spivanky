@@ -8,6 +8,13 @@
       "when": 1797068423901,
       "tag": "0000_init_songs",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797163984109,
+      "tag": "0001_song_language",
+      "breakpoints": true
     }
   ]
 }

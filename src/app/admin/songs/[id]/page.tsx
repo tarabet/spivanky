@@ -7,7 +7,8 @@ import { Suspense } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
-import { deleteSong, markReviewed, resetForRefetch, saveLyrics } from "../../actions";
+import { deleteSong, markReviewed, resetForRefetch, saveLyrics, setLanguage } from "../../actions";
+import { LanguageSelect } from "./LanguageSelect";
 import { LyricsEditor } from "./LyricsEditor";
 import { SongActions } from "./SongActions";
 
@@ -48,6 +49,8 @@ async function SongEditor({ params }: { params: PageProps<"/admin/songs/[id]">["
           <span>fetch attempts: {song.fetchAttempts}</span>
           <span>updated: {song.updatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC</span>
         </div>
+        {/* key: re-sync the select after the value changes on the server */}
+        <LanguageSelect key={song.language ?? "none"} value={song.language} save={setLanguage.bind(null, song.id)} />
         {song.lyricsStatus === "needs_review" && (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
             These lyrics came from the LLM and may be wrong. Read them, fix anything off, then save or mark reviewed.

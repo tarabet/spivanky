@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { LYRICS_STATUSES, type LyricsStatus, songs } from "@/db/schema";
+import { LANGUAGE_LABELS } from "@/lib/language";
 import { AddSongForm } from "./AddSongForm";
 
 export const metadata: Metadata = { title: "Admin" };
@@ -82,6 +83,7 @@ async function SongTable({ searchParams }: { searchParams: PageProps<"/admin">["
                 <span className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                   <StatusBadge status={song.lyricsStatus} />
                   {song.lyricsSource && <span>{song.lyricsSource}</span>}
+                  <span>{song.language ? LANGUAGE_LABELS[song.language] : "language ?"}</span>
                   <time dateTime={song.createdAt.toISOString()}>{song.createdAt.toISOString().slice(0, 10)}</time>
                 </span>
                 {song.lastError && (

@@ -1,16 +1,16 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
-import { PUBLIC_STATUSES, songs } from "@/db/schema";
+import { PUBLIC_STATUSES, type SongLanguage, songs } from "@/db/schema";
 
 const collator = new Intl.Collator(["uk", "en"], { sensitivity: "base", numeric: true });
 
-export type SongListItem = { id: number; artist: string; title: string };
+export type SongListItem = { id: number; artist: string; title: string; language: SongLanguage | null };
 
 /** Songs with lyrics, sorted artist → title (Ukrainian-aware collation). */
 export async function getPublicSongs(): Promise<SongListItem[]> {
   const rows = await db
-    .select({ id: songs.id, artist: songs.artist, title: songs.title })
+    .select({ id: songs.id, artist: songs.artist, title: songs.title, language: songs.language })
     .from(songs)
     .where(inArray(songs.lyricsStatus, [...PUBLIC_STATUSES]));
   return rows.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title));
