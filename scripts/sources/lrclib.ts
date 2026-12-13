@@ -1,12 +1,14 @@
 // LRCLIB (https://lrclib.net): free lyrics database, public JSON API, no key.
 // Decision: vault note 0003-lyrics-source-lrclib-then-llm.
 
+import type { Step } from "../progress";
 import { foldName, matchKeyArtist, matchKeyTitle } from "../../src/lib/lyrics/normalize";
 
 const BASE = "https://lrclib.net/api";
 // LRCLIB asks clients to identify themselves. App name + repo only, no personal data.
 const USER_AGENT = "spivanky/0.1 (+https://github.com/tarabet/spivanky)";
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 15_000;
+const ATTEMPTS = 3;
 
 type LrclibTrack = {
   id: number;
@@ -20,19 +22,21 @@ type LrclibTrack = {
 
 export type LrclibHit = { lyrics: string; trackId: number; how: "exact" | "search"; matched: string };
 
-async function getJson<T>(url: string): Promise<T | null> {
+async function getJson<T>(url: string, what: string, step: Step): Promise<T | null> {
   for (let attempt = 1; ; attempt++) {
+    step(attempt === 1 ? what : `${what}, attempt ${attempt}/${ATTEMPTS}`);
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.status === 404) return null;
-      if (res.status >= 500 && attempt < 3) throw new Error(`LRCLIB HTTP ${res.status}`);
+      if (res.status >= 500 && attempt < ATTEMPTS) throw new Error(`LRCLIB HTTP ${res.status}`);
       if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status} for ${new URL(url).pathname}`);
       return (await res.json()) as T;
     } catch (err) {
-      if (attempt >= 3) throw err;
+      if (attempt >= ATTEMPTS) throw err;
+      step(`${what} failed (${err instanceof Error ? err.message : String(err)}), retrying`);
       await new Promise((r) => setTimeout(r, 1000 * attempt));
     }
   }
@@ -50,16 +54,22 @@ function matches(t: LrclibTrack, artist: string, title: string): boolean {
 }
 
 /** Find plain lyrics: exact lookup first, then search with normalised artist + title matching. */
-export async function findOnLrclib(artist: string, title: string): Promise<LrclibHit | null> {
+export async function findOnLrclib(artist: string, title: string, step: Step = () => {}): Promise<LrclibHit | null> {
   const exact = await getJson<LrclibTrack>(
     `${BASE}/get?${new URLSearchParams({ artist_name: artist, track_name: title })}`,
+    "LRCLIB exact lookup",
+    step,
   );
   if (usable(exact) && matches(exact, artist, title)) {
     return { lyrics: exact.plainLyrics, trackId: exact.id, how: "exact", matched: `${exact.artistName} — ${exact.trackName}` };
   }
 
   const results =
-    (await getJson<LrclibTrack[]>(`${BASE}/search?${new URLSearchParams({ q: `${artist} ${title}` })}`)) ?? [];
+    (await getJson<LrclibTrack[]>(
+      `${BASE}/search?${new URLSearchParams({ q: `${artist} ${title}` })}`,
+      "LRCLIB search",
+      step,
+    )) ?? [];
   const candidates = results.filter((t) => usable(t) && matches(t, artist, title)) as (LrclibTrack & {
     plainLyrics: string;
   })[];

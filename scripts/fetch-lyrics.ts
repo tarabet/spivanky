@@ -21,6 +21,7 @@ import { type LyricsStatus, type Song, songs } from "../src/db/schema";
 import { lyricWords, normalizeLyrics, sameWords } from "../src/lib/lyrics/normalize";
 import { findOnLrclib } from "./sources/lrclib";
 import { Llm, llmConfigFromEnv } from "./sources/llm";
+import { createStatus, type Step } from "./progress";
 
 type Outcome =
   | { kind: "write"; status: Extract<LyricsStatus, "found" | "needs_review" | "not_found" | "error">; lyrics: string | null; source: string | null; note: string | null; detail: string }
@@ -43,8 +44,8 @@ function errMessage(err: unknown): string {
   return msg.replace(/\s+/g, " ").slice(0, 500);
 }
 
-async function processSong(song: Song, llm: Llm | null): Promise<Outcome> {
-  const hit = await findOnLrclib(song.artist, song.title);
+async function processSong(song: Song, llm: Llm | null, step: Step): Promise<Outcome> {
+  const hit = await findOnLrclib(song.artist, song.title, step);
 
   if (hit) {
     const raw = hit.lyrics.replace(/\r\n?/g, "\n");
@@ -53,7 +54,7 @@ async function processSong(song: Song, llm: Llm | null): Promise<Outcome> {
       return { kind: "write", status: "found", lyrics: plain, source: "lrclib", note: null, detail: `lrclib ${hit.how}, unformatted (no LLM)` };
     }
     try {
-      const formatted = normalizeLyrics(await llm.formatLyrics(raw), song);
+      const formatted = normalizeLyrics(await llm.formatLyrics(raw, step), song);
       if (sameWords(formatted, plain)) {
         const chorus = /^> /m.test(formatted) ? "chorus marked" : "no chorus found";
         return { kind: "write", status: "found", lyrics: formatted, source: "lrclib", note: null, detail: `lrclib ${hit.how}, formatted, ${chorus}` };
@@ -74,7 +75,7 @@ async function processSong(song: Song, llm: Llm | null): Promise<Outcome> {
 
   if (!llm) return { kind: "skip", detail: "not on LRCLIB; LLM not configured, left as is" };
 
-  const recalled = await llm.recallLyrics(song.artist, song.title);
+  const recalled = await llm.recallLyrics(song.artist, song.title, step);
   if (!recalled) {
     return { kind: "write", status: "not_found", lyrics: null, source: null, note: null, detail: "not on LRCLIB, LLM does not know it" };
   }
@@ -125,17 +126,20 @@ async function main() {
     let n = 0;
     for (const song of todo) {
       n++;
-      const label = `[${n}/${todo.length}] #${song.id} ${song.artist} — ${song.title}`;
+      console.log(`[${n}/${todo.length}] #${song.id} ${song.artist} — ${song.title}`);
+      const status = createStatus();
       let outcome: Outcome;
       try {
-        outcome = await processSong(song, llm);
+        outcome = await processSong(song, llm, status.step);
       } catch (err) {
         outcome = { kind: "write", status: "error", lyrics: null, source: null, note: errMessage(err), detail: `ERROR: ${errMessage(err)}` };
       }
 
+      status.clear();
+
       const key = outcome.kind === "skip" ? "skipped" : outcome.status;
       counts[key] = (counts[key] ?? 0) + 1;
-      console.log(`${label}\n    → ${key}: ${outcome.detail}`);
+      console.log(`    → ${key}: ${outcome.detail}`);
 
       if (outcome.kind === "write" && outcome.lyrics) {
         const lines = outcome.lyrics.split("\n");
@@ -148,6 +152,7 @@ async function main() {
       // Write only if the song is still in the status we read: an edit made in /admin
       // while the script was running (→ manual) is never overwritten.
       const isError = outcome.status === "error";
+      status.step("saving");
       const updated = await db
         .update(songs)
         .set({
@@ -158,6 +163,7 @@ async function main() {
         })
         .where(and(eq(songs.id, song.id), eq(songs.lyricsStatus, song.lyricsStatus)))
         .returning({ id: songs.id });
+      status.clear();
       if (updated.length === 0) console.log("    ! not saved: the song changed in /admin meanwhile");
     }
 

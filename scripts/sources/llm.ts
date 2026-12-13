@@ -4,6 +4,7 @@
 // The key stays on this laptop (.env.local); this code never runs on Railway.
 
 import OpenAI from "openai";
+import type { Step } from "../progress";
 
 export type LlmConfig = { baseURL: string; apiKey: string; model: string; fallbackModel: string };
 
@@ -20,15 +21,35 @@ export function llmConfigFromEnv(modelOverride?: string): LlmConfig | null {
   return { baseURL, apiKey, model, fallbackModel };
 }
 
+const LLM_TIMEOUT_MS = 45_000;
+const LLM_ATTEMPTS = 2; // first try + 1 retry: at most ~1.5 min per call
+
 export class Llm {
   private client: OpenAI;
   readonly usage: Usage = { prompt: 0, completion: 0 };
 
   constructor(readonly config: LlmConfig) {
-    this.client = new OpenAI({ baseURL: config.baseURL, apiKey: config.apiKey, timeout: 120_000, maxRetries: 2 });
+    // Retries are done in chat() so each attempt shows up in the progress line.
+    this.client = new OpenAI({ baseURL: config.baseURL, apiKey: config.apiKey, timeout: LLM_TIMEOUT_MS, maxRetries: 0 });
   }
 
-  private async chat(model: string, system: string, user: string, json: boolean): Promise<string> {
+  private async chat(model: string, system: string, user: string, json: boolean, what: string, step: Step): Promise<string> {
+    for (let attempt = 1; ; attempt++) {
+      step(`${what} (${model})${attempt > 1 ? `, attempt ${attempt}/${LLM_ATTEMPTS}` : ""}`);
+      try {
+        return await this.chatOnce(model, system, user, json);
+      } catch (err) {
+        // Bad request / auth / unknown model will not get better on a retry.
+        const status = (err as { status?: number }).status;
+        const permanent = status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (permanent || attempt >= LLM_ATTEMPTS) throw err;
+        step(`${what} failed (${err instanceof Error ? err.message : String(err)}), retrying`);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  private async chatOnce(model: string, system: string, user: string, json: boolean): Promise<string> {
     const res = await this.client.chat.completions.create({
       model,
       temperature: 0,
@@ -44,18 +65,20 @@ export class Llm {
   }
 
   /** Mark choruses as blockquotes. Words must stay identical; the caller verifies this. */
-  async formatLyrics(lyrics: string): Promise<string> {
-    const out = await this.chat(this.config.model, FORMAT_PROMPT, lyrics, false);
+  async formatLyrics(lyrics: string, step: Step = () => {}): Promise<string> {
+    const out = await this.chat(this.config.model, FORMAT_PROMPT, lyrics, false, "LLM formatting", step);
     return stripFences(out);
   }
 
   /** Lyrics from the model's own knowledge. null when the model says it does not know them. */
-  async recallLyrics(artist: string, title: string): Promise<string | null> {
+  async recallLyrics(artist: string, title: string, step: Step = () => {}): Promise<string | null> {
     const raw = await this.chat(
       this.config.fallbackModel,
       RECALL_PROMPT,
       JSON.stringify({ artist, title }),
       true,
+      "LLM recall",
+      step,
     );
     const parsed = parseJsonObject(raw);
     if (!parsed) throw new Error(`LLM returned no JSON object: ${raw.slice(0, 120)}`);
