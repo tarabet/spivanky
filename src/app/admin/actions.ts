@@ -1,18 +1,25 @@
 "use server";
 
-// Admin mutations. There is deliberately no auth (decision 0001-no-auth-private-link):
-// anyone with the URL can call these. Input is still validated.
+// Admin mutations. No accounts (decision 0001-no-auth-private-link); when ADMIN_PASSWORD
+// is set, every action checks the Basic Auth password itself (see src/proxy.ts for why).
+// Input is always validated.
 
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
+import { isAdminAuthorized } from "@/lib/adminAuth";
 
 export type FormState = { ok: boolean; message: string } | null;
 
 const MAX_NAME = 200;
 const MAX_LYRICS = 50_000;
+
+async function requireAdmin(): Promise<void> {
+  if (!isAdminAuthorized((await headers()).get("authorization"))) throw new Error("Not authorized");
+}
 
 function clean(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -37,6 +44,7 @@ function revalidateAll() {
 }
 
 export async function addSong(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
   const artist = clean(formData.get("artist"));
   const title = clean(formData.get("title"));
 
@@ -58,6 +66,7 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
 }
 
 export async function saveLyrics(id: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
   const songId = parseId(id);
   const raw = formData.get("lyrics");
   const lyrics = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : "";
@@ -77,6 +86,7 @@ export async function saveLyrics(id: number, _prev: FormState, formData: FormDat
 }
 
 export async function markReviewed(id: number) {
+  await requireAdmin();
   const songId = parseId(id);
   await db
     .update(songs)
@@ -86,6 +96,7 @@ export async function markReviewed(id: number) {
 }
 
 export async function resetForRefetch(id: number) {
+  await requireAdmin();
   const songId = parseId(id);
   await db
     .update(songs)
@@ -95,6 +106,7 @@ export async function resetForRefetch(id: number) {
 }
 
 export async function deleteSong(id: number) {
+  await requireAdmin();
   const songId = parseId(id);
   await db.delete(songs).where(eq(songs.id, songId));
   revalidateAll();
