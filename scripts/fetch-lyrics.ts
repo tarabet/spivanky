@@ -136,6 +136,10 @@ async function main() {
       }
 
       status.clear();
+      for (const c of llm?.takeCalls() ?? []) {
+        const flag = c.finish === "length" ? "  ← CUT OFF (loop)" : c.finish === "stop" ? "" : `  (finish: ${c.finish})`;
+        console.log(`    · ${c.what} (${c.model}): ${c.prompt} in, ${c.completion} out${flag}`);
+      }
 
       const key = outcome.kind === "skip" ? "skipped" : outcome.status;
       counts[key] = (counts[key] ?? 0) + 1;
@@ -168,7 +172,10 @@ async function main() {
     }
 
     console.log("\nSummary:", Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ") || "nothing to do");
-    if (llm) console.log(`LLM tokens: ${llm.usage.prompt} in, ${llm.usage.completion} out`);
+    if (llm) {
+      const cut = llm.usage.truncated ? `, ${llm.usage.truncated} reply(ies) cut off at the token cap` : "";
+      console.log(`LLM tokens: ${llm.usage.prompt} in, ${llm.usage.completion} out${cut}`);
+    }
   } finally {
     await client.end();
   }

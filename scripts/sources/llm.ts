@@ -8,7 +8,32 @@ import type { Step } from "../progress";
 
 export type LlmConfig = { baseURL: string; apiKey: string; model: string; fallbackModel: string };
 
-export type Usage = { prompt: number; completion: number };
+export type Usage = { prompt: number; completion: number; truncated: number };
+
+/** One finished LLM request, for the per-song log line. */
+export type CallInfo = { what: string; model: string; prompt: number; completion: number; finish: string };
+
+// Output caps. Formatting returns the input lyrics plus "> " and blank lines, so the reply
+// is about as long as the input. Without a cap a model stuck in a repetition loop runs to
+// its own limit (~65k tokens for Gemini 2.5 Flash-Lite) and is billed for all of it.
+const FORMAT_MAX_TOKENS_FLOOR = 500;
+const FORMAT_MAX_TOKENS_CEIL = 8000;
+const RECALL_MAX_TOKENS = 4000;
+// Not 0: Gemini models loop more often at temperature 0. Safe because the caller checks
+// that formatting did not change any word, and recalled lyrics go to needs_review.
+const LLM_TEMPERATURE = 0.3;
+
+/** Generous output budget for formatting: ~1 token per 2 chars covers Cyrillic too. */
+function formatMaxTokens(lyrics: string): number {
+  return Math.min(FORMAT_MAX_TOKENS_CEIL, FORMAT_MAX_TOKENS_FLOOR + Math.ceil(lyrics.length / 2));
+}
+
+/** The reply hit max_tokens: almost always a repetition loop. A retry would loop again. */
+export class TruncatedReplyError extends Error {
+  constructor(readonly completionTokens: number, maxTokens: number) {
+    super(`LLM reply cut off at ${completionTokens} tokens (cap ${maxTokens}); model probably stuck repeating itself`);
+  }
+}
 
 export function llmConfigFromEnv(modelOverride?: string): LlmConfig | null {
   const baseURL = process.env.LLM_API_BASE_URL?.trim();
@@ -26,22 +51,34 @@ const LLM_ATTEMPTS = 2; // first try + 1 retry: at most ~1.5 min per call
 
 export class Llm {
   private client: OpenAI;
-  readonly usage: Usage = { prompt: 0, completion: 0 };
+  readonly usage: Usage = { prompt: 0, completion: 0, truncated: 0 };
+  private calls: CallInfo[] = [];
 
   constructor(readonly config: LlmConfig) {
     // Retries are done in chat() so each attempt shows up in the progress line.
     this.client = new OpenAI({ baseURL: config.baseURL, apiKey: config.apiKey, timeout: LLM_TIMEOUT_MS, maxRetries: 0 });
   }
 
-  private async chat(model: string, system: string, user: string, json: boolean, what: string, step: Step): Promise<string> {
+  /** Requests made since the last call to this method (one song's worth). */
+  takeCalls(): CallInfo[] {
+    const out = this.calls;
+    this.calls = [];
+    return out;
+  }
+
+  private async chat(
+    model: string, system: string, user: string, json: boolean, maxTokens: number, what: string, step: Step,
+  ): Promise<string> {
     for (let attempt = 1; ; attempt++) {
       step(`${what} (${model})${attempt > 1 ? `, attempt ${attempt}/${LLM_ATTEMPTS}` : ""}`);
       try {
-        return await this.chatOnce(model, system, user, json);
+        return await this.chatOnce(model, system, user, json, maxTokens, what);
       } catch (err) {
-        // Bad request / auth / unknown model will not get better on a retry.
+        // Bad request / auth / unknown model will not get better on a retry; neither will a loop.
         const status = (err as { status?: number }).status;
-        const permanent = status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+        const permanent =
+          err instanceof TruncatedReplyError ||
+          (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429);
         if (permanent || attempt >= LLM_ATTEMPTS) throw err;
         step(`${what} failed (${err instanceof Error ? err.message : String(err)}), retrying`);
         await new Promise((r) => setTimeout(r, 2000));
@@ -49,24 +86,35 @@ export class Llm {
     }
   }
 
-  private async chatOnce(model: string, system: string, user: string, json: boolean): Promise<string> {
+  private async chatOnce(
+    model: string, system: string, user: string, json: boolean, maxTokens: number, what: string,
+  ): Promise<string> {
     const res = await this.client.chat.completions.create({
       model,
-      temperature: 0,
+      temperature: LLM_TEMPERATURE,
+      max_tokens: maxTokens,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
       ],
       ...(json ? { response_format: { type: "json_object" as const } } : {}),
     });
-    this.usage.prompt += res.usage?.prompt_tokens ?? 0;
-    this.usage.completion += res.usage?.completion_tokens ?? 0;
+    const prompt = res.usage?.prompt_tokens ?? 0;
+    const completion = res.usage?.completion_tokens ?? 0;
+    const finish = res.choices[0]?.finish_reason ?? "unknown";
+    this.usage.prompt += prompt;
+    this.usage.completion += completion;
+    this.calls.push({ what, model, prompt, completion, finish });
+    if (finish === "length") {
+      this.usage.truncated++;
+      throw new TruncatedReplyError(completion, maxTokens);
+    }
     return res.choices[0]?.message?.content ?? "";
   }
 
   /** Mark choruses as blockquotes. Words must stay identical; the caller verifies this. */
   async formatLyrics(lyrics: string, step: Step = () => {}): Promise<string> {
-    const out = await this.chat(this.config.model, FORMAT_PROMPT, lyrics, false, "LLM formatting", step);
+    const out = await this.chat(this.config.model, FORMAT_PROMPT, lyrics, false, formatMaxTokens(lyrics), "LLM formatting", step);
     return stripFences(out);
   }
 
@@ -77,6 +125,7 @@ export class Llm {
       RECALL_PROMPT,
       JSON.stringify({ artist, title }),
       true,
+      RECALL_MAX_TOKENS,
       "LLM recall",
       step,
     );
