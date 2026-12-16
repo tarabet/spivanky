@@ -6,8 +6,11 @@ import { Suspense } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { LYRICS_STATUSES, type LyricsStatus, songs } from "@/db/schema";
+import { likelyDuplicates } from "@/lib/artists";
 import { LANGUAGE_LABELS } from "@/lib/language";
+import { getArtistOptions } from "@/lib/songs";
 import { AddSongForm } from "./AddSongForm";
+import { RenameArtistForm } from "./RenameArtistForm";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -23,8 +26,20 @@ export default function AdminPage(props: PageProps<"/admin">) {
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Add a song</h2>
-        <AddSongForm />
+        {/* The form works before the artist list arrives, just without suggestions. */}
+        <Suspense fallback={<AddSongForm artists={[]} />}>
+          <AddSongWithArtists />
+        </Suspense>
       </section>
+
+      <details className="group rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <summary className="cursor-pointer text-lg font-semibold">Fix artist names</summary>
+        <div className="mt-4">
+          <Suspense fallback={<p className="text-zinc-500">Loading artists…</p>}>
+            <RenameArtists />
+          </Suspense>
+        </div>
+      </details>
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Songs</h2>
@@ -34,6 +49,18 @@ export default function AdminPage(props: PageProps<"/admin">) {
       </section>
     </main>
   );
+}
+
+/** All artists with their song counts, for the Artist field's suggestions (a few hundred at most). */
+async function AddSongWithArtists() {
+  await connection();
+  return <AddSongForm artists={await getArtistOptions()} />;
+}
+
+async function RenameArtists() {
+  await connection();
+  const artists = await getArtistOptions(); // same query as above, run once per request (cache)
+  return <RenameArtistForm artists={artists} duplicates={likelyDuplicates(artists)} />;
 }
 
 function isStatus(value: unknown): value is LyricsStatus {

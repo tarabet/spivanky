@@ -1,7 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, count, eq, inArray } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { PUBLIC_STATUSES, type SongLanguage, songs } from "@/db/schema";
+import type { ArtistOption } from "@/lib/artists";
 
 const collator = new Intl.Collator(["uk", "en"], { sensitivity: "base", numeric: true });
 
@@ -24,4 +25,10 @@ export const getPublicSong = cache(async (id: number) => {
     .from(songs)
     .where(and(eq(songs.id, id), inArray(songs.lyricsStatus, [...PUBLIC_STATUSES])));
   return song?.lyricsMd ? { ...song, lyricsMd: song.lyricsMd } : null;
+});
+
+/** Every artist with their song count (all statuses), sorted by name. For the admin forms. */
+export const getArtistOptions = cache(async (): Promise<ArtistOption[]> => {
+  const rows = await db.select({ name: songs.artist, songs: count() }).from(songs).groupBy(songs.artist);
+  return rows.sort((a, b) => collator.compare(a.name, b.name));
 });

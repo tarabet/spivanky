@@ -4,16 +4,25 @@
 // is set, every action checks the Basic Auth password itself (see src/proxy.ts for why).
 // Input is always validated.
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
 import { isAdminAuthorized } from "@/lib/adminAuth";
+import { matchArtist } from "@/lib/artists";
 import { isSongLanguage } from "@/lib/language";
 
-export type FormState = { ok: boolean; message: string } | null;
+// similarArtist: the save was held because an existing artist looks like the same one;
+// the form offers "use it" / "keep mine" and submits again with artistChoice.
+// saved: the names as stored (the server may use an existing artist's spelling).
+export type FormState = {
+  ok: boolean;
+  message: string;
+  similarArtist?: string;
+  saved?: { artist: string; title: string };
+} | null;
 
 const MAX_NAME = 200;
 const MAX_LYRICS = 50_000;
@@ -44,9 +53,38 @@ function revalidateAll() {
   revalidatePath("/", "layout");
 }
 
+/**
+ * One spelling per artist. Returns the artist name to save, or a FormState asking
+ * "is it the same artist?" when an existing artist is only similar. `excludeSongId`: the
+ * song being edited, so its own current spelling does not count as "existing".
+ */
+async function resolveArtist(
+  artist: string,
+  choice: FormDataEntryValue | null,
+  excludeSongId?: number,
+): Promise<{ artist: string } | { ask: FormState }> {
+  const others = await db
+    .selectDistinct({ artist: songs.artist })
+    .from(songs)
+    .where(excludeSongId ? ne(songs.id, excludeSongId) : undefined);
+  const match = matchArtist(artist, others.map((r) => r.artist));
+  if (match.exact) return { artist: match.exact };
+  if (match.similar && choice === "use") return { artist: match.similar };
+  if (match.similar && choice !== "keep") {
+    return {
+      ask: {
+        ok: false,
+        message: `“${match.similar}” is already in the list. Is “${artist}” the same artist?`,
+        similarArtist: match.similar,
+      },
+    };
+  }
+  return { artist };
+}
+
 export async function addSong(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireAdmin();
-  const artist = clean(formData.get("artist"));
+  let artist = clean(formData.get("artist"));
   const title = clean(formData.get("title"));
   // "" = detect from the lyrics later (lyrics script); anything else must be a known language.
   const rawLanguage = clean(formData.get("language"));
@@ -58,6 +96,10 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
     return { ok: false, message: `Keep artist and title under ${MAX_NAME} characters.` };
   }
 
+  const resolved = await resolveArtist(artist, formData.get("artistChoice"));
+  if ("ask" in resolved) return resolved.ask;
+  artist = resolved.artist;
+
   try {
     await db.insert(songs).values({ artist, title, language });
   } catch (err) {
@@ -68,6 +110,114 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
 
   revalidateAll();
   return { ok: true, message: `Added “${artist} — ${title}”. Run the lyrics script to fetch the text.` };
+}
+
+/**
+ * Rename an artist on every song. Renaming to an existing artist (any case) merges the two
+ * under that artist's spelling. Refused, with nothing changed, when the merge would put two
+ * songs with the same title under one artist (the database allows only one).
+ */
+export async function renameArtist(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const from = clean(formData.get("from"));
+  let to = clean(formData.get("to"));
+
+  if (!from || !to) return { ok: false, message: "Choose the artist and type the new name." };
+  if (to.length > MAX_NAME) return { ok: false, message: `Keep the name under ${MAX_NAME} characters.` };
+  if (to === from) return { ok: false, message: "The new name is the same as the old one." };
+
+  const songsOf = (artist: string) =>
+    db.select({ title: songs.title }).from(songs).where(eq(songs.artist, artist));
+  const fromSongs = await songsOf(from);
+  if (fromSongs.length === 0) return { ok: false, message: `No songs by “${from}” any more. Reload the page.` };
+
+  // Merging into an existing artist: use that artist's spelling. The old artist itself is
+  // left out, so a pure case fix ("oasis" → "Oasis") is not snapped back.
+  const others = (await db.selectDistinct({ artist: songs.artist }).from(songs))
+    .map((r) => r.artist)
+    .filter((a) => a !== from && a.toLowerCase() === to.toLowerCase());
+  if (others.length > 0) to = others[0];
+
+  const targetTitles = new Set(
+    (
+      await db
+        .select({ title: songs.title })
+        .from(songs)
+        .where(and(sql`lower(${songs.artist}) = lower(${to})`, sql`${songs.artist} <> ${from}`))
+    ).map((r) => r.title.toLowerCase()),
+  );
+  const clashes = fromSongs.filter((s) => targetTitles.has(s.title.toLowerCase())).map((s) => `“${s.title}”`);
+  if (clashes.length > 0) {
+    return {
+      ok: false,
+      message: `Nothing renamed: “${to}” already has ${clashes.join(", ")}. Delete the duplicate song first, then rename.`,
+    };
+  }
+
+  let renamed: { id: number }[];
+  try {
+    renamed = await db.update(songs).set({ artist: to }).where(eq(songs.artist, from)).returning({ id: songs.id });
+  } catch (err) {
+    // A clashing song was added between the check above and this update; the update is one statement, so nothing changed.
+    if (isUniqueViolation(err)) return { ok: false, message: `Nothing renamed: “${to}” already has a song with the same title.` };
+    throw err;
+  }
+  revalidateAll();
+  const n = renamed.length;
+  return {
+    ok: true,
+    message:
+      targetTitles.size > 0 || others.length > 0
+        ? `Merged ${n} song${n === 1 ? "" : "s"} from “${from}” into “${to}”.`
+        : `Renamed “${from}” to “${to}” on ${n} song${n === 1 ? "" : "s"}.`,
+  };
+}
+
+/**
+ * Fix a song's artist and/or title. A song whose lyrics were not found (or failed) goes
+ * back to `pending`, so the next lyrics:fetch run searches again under the new name.
+ * Lyrics already saved are kept.
+ */
+export async function updateSongDetails(id: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const songId = parseId(id);
+  let artist = clean(formData.get("artist"));
+  const title = clean(formData.get("title"));
+
+  if (!artist || !title) return { ok: false, message: "Artist and title are both required." };
+  if (artist.length > MAX_NAME || title.length > MAX_NAME) {
+    return { ok: false, message: `Keep artist and title under ${MAX_NAME} characters.` };
+  }
+
+  const [current] = await db
+    .select({ artist: songs.artist, title: songs.title, status: songs.lyricsStatus })
+    .from(songs)
+    .where(eq(songs.id, songId));
+  if (!current) return { ok: false, message: "This song no longer exists." };
+
+  const resolved = await resolveArtist(artist, formData.get("artistChoice"), songId);
+  if ("ask" in resolved) return resolved.ask;
+  artist = resolved.artist;
+  if (artist === current.artist && title === current.title) return { ok: false, message: "Nothing changed." };
+
+  const retry = current.status === "not_found" || current.status === "error";
+  try {
+    await db
+      .update(songs)
+      .set({ artist, title, ...(retry ? { lyricsStatus: "pending" as const, lastError: null } : {}) })
+      .where(eq(songs.id, songId));
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, message: `“${artist} — ${title}” is already in the list.` };
+    console.error("updateSongDetails failed", err);
+    return { ok: false, message: "Could not save. Try again." };
+  }
+
+  revalidateAll();
+  return {
+    ok: true,
+    message: `Saved as “${artist} — ${title}”.${retry ? " Status is back to pending: run the lyrics script to search again." : ""}`,
+    saved: { artist, title },
+  };
 }
 
 export async function saveLyrics(id: number, _prev: FormState, formData: FormData): Promise<FormState> {

@@ -7,10 +7,12 @@ import { Suspense } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
-import { deleteSong, markReviewed, resetForRefetch, saveLyrics, setLanguage } from "../../actions";
+import { getArtistOptions } from "@/lib/songs";
+import { deleteSong, markReviewed, resetForRefetch, saveLyrics, setLanguage, updateSongDetails } from "../../actions";
 import { LanguageSelect } from "./LanguageSelect";
 import { LyricsEditor } from "./LyricsEditor";
 import { SongActions } from "./SongActions";
+import { SongDetailsForm } from "./SongDetailsForm";
 
 export const metadata: Metadata = { title: "Edit song · Admin" };
 
@@ -33,7 +35,10 @@ async function SongEditor({ params }: { params: PageProps<"/admin/songs/[id]">["
   const songId = Number(id);
   if (!Number.isInteger(songId) || songId <= 0) notFound();
 
-  const [song] = await db.select().from(songs).where(eq(songs.id, songId));
+  const [[song], artists] = await Promise.all([
+    db.select().from(songs).where(eq(songs.id, songId)),
+    getArtistOptions(),
+  ]);
   if (!song) notFound();
 
   const label = `${song.artist} — ${song.title}`;
@@ -62,6 +67,22 @@ async function SongEditor({ params }: { params: PageProps<"/admin/songs/[id]">["
           </p>
         )}
       </header>
+
+      <details
+        open={song.lyricsStatus === "pending" || song.lyricsStatus === "not_found" || song.lyricsStatus === "error"}
+        className="rounded-lg border border-zinc-200 px-4 py-3 dark:border-zinc-800"
+      >
+        <summary className="cursor-pointer font-semibold">Fix artist / title</summary>
+        <div className="mt-4">
+          <SongDetailsForm
+            artist={song.artist}
+            title={song.title}
+            artists={artists}
+            retryNote={song.lyricsStatus === "not_found" || song.lyricsStatus === "error"}
+            save={updateSongDetails.bind(null, song.id)}
+          />
+        </div>
+      </details>
 
       <SongActions
         label={label}
