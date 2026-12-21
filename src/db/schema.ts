@@ -1,5 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
+  boolean,
+  date,
+  index,
   integer,
   pgEnum,
   pgTable,
@@ -7,6 +11,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 // Relative import: drizzle-kit loads this file without the "@/" path alias.
 import { SONG_LANGUAGES } from "../lib/language";
@@ -60,3 +65,44 @@ export const songs = pgTable(
 );
 
 export type Song = typeof songs.$inferSelect;
+
+// A singing session ("співи") on one day. Voting for it is open until the end of that day
+// (Europe/Berlin), unless the admin closes it earlier.
+export const sessions = pgTable("sessions", {
+  id: serial("id").primaryKey(),
+  // "YYYY-MM-DD" as a plain string: no timezone can shift it to the day before.
+  date: date("date", { mode: "string" }).notNull().unique(),
+  title: text("title"), // e.g. "Різдвяні співи"; the page falls back to the date
+  notes: text("notes"), // place, time…
+  votingClosed: boolean("voting_closed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type Session = typeof sessions.$inferSelect;
+export type NewSession = typeof sessions.$inferInsert;
+
+// One row per device per song per session. No login: client_id is a random UUID kept in
+// the browser's localStorage.
+export const votes = pgTable(
+  "votes",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    // Cascade: deleting a song deletes its votes. To keep them, merge the song instead.
+    songId: integer("song_id")
+      .notNull()
+      .references(() => songs.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // One vote per device per song per session; also serves per-session counts.
+    uniqueIndex("votes_session_song_client_unique").on(t.sessionId, t.songId, t.clientId),
+    // Per-song stats, and fast cascades/merges when a song is deleted.
+    index("votes_song_idx").on(t.songId),
+  ],
+);
+
+export type Vote = typeof votes.$inferSelect;

@@ -15,6 +15,13 @@
       "when": 1797163984109,
       "tag": "0001_song_language",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797886803787,
+      "tag": "0002_sessions_votes",
+      "breakpoints": true
     }
   ]
 }
