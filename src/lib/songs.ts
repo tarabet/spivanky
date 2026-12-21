@@ -6,6 +6,11 @@ import type { ArtistOption } from "@/lib/artists";
 
 const collator = new Intl.Collator(["uk", "en"], { sensitivity: "base", numeric: true });
 
+/** Artist → title order used everywhere (Ukrainian-aware collation). */
+export function compareSongs(a: { artist: string; title: string }, b: { artist: string; title: string }): number {
+  return collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title);
+}
+
 export type SongListItem = {
   id: number;
   artist: string;
@@ -16,7 +21,7 @@ export type SongListItem = {
 };
 
 // Lyrics are shown only for public statuses; a not_found/error row may hold leftover text.
-const hasLyricsSql = sql<boolean>`(${inArray(songs.lyricsStatus, [...PUBLIC_STATUSES])} and coalesce(${songs.lyricsMd}, '') <> '')`;
+export const hasLyricsSql = sql<boolean>`(${inArray(songs.lyricsStatus, [...PUBLIC_STATUSES])} and coalesce(${songs.lyricsMd}, '') <> '')`;
 
 /** Every song, with or without lyrics, sorted artist → title (Ukrainian-aware collation). */
 export async function getPublicSongs(): Promise<SongListItem[]> {
@@ -29,7 +34,7 @@ export async function getPublicSongs(): Promise<SongListItem[]> {
       hasLyrics: hasLyricsSql.mapWith(Boolean),
     })
     .from(songs);
-  return rows.sort((a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.title, b.title));
+  return rows.sort(compareSongs);
 }
 
 /**
