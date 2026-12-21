@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { isSongLanguage } from "@/lib/language";
 import { getPublicSongs } from "@/lib/songs";
+import { NextSessionButton } from "./NextSessionButton";
 import { SongList } from "./SongList";
 
 export default function HomePage(props: PageProps<"/">) {
@@ -10,6 +11,10 @@ export default function HomePage(props: PageProps<"/">) {
       <header className="px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-1">
         <h1 className="text-3xl font-bold tracking-tight">Spivanky</h1>
       </header>
+      {/* Own boundary: the song list never waits for it; nothing shows while it loads. */}
+      <Suspense fallback={null}>
+        <NextSessionButton />
+      </Suspense>
       <Suspense fallback={<p className="px-4 py-8 text-zinc-500">Loading songs…</p>}>
         <Songs searchParams={props.searchParams} />
       </Suspense>
