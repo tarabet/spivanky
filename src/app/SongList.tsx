@@ -94,7 +94,10 @@ export function SongList({ songs, initialLanguage }: { songs: SongListItem[]; in
                 href={`/songs/${song.id}`}
                 className="block min-h-14 px-4 py-3 active:bg-zinc-100 dark:active:bg-zinc-900"
               >
-                <span className="block text-lg font-semibold leading-snug">{song.title}</span>
+                <span className="block text-lg font-semibold leading-snug">
+                  {song.title}
+                  {!song.hasLyrics && <NoLyricsBadge />}
+                </span>
                 <span className="block text-base text-zinc-600 dark:text-zinc-400">{song.artist}</span>
               </Link>
             </li>
@@ -102,6 +105,14 @@ export function SongList({ songs, initialLanguage }: { songs: SongListItem[]; in
         </ul>
       )}
     </>
+  );
+}
+
+function NoLyricsBadge() {
+  return (
+    <span className="ml-2 inline-block whitespace-nowrap rounded-full bg-zinc-200 px-2 py-0.5 align-middle text-xs font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">
+      no lyrics
+    </span>
   );
 }
 

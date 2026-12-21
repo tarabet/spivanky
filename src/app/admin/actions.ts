@@ -109,7 +109,7 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
   }
 
   revalidateAll();
-  return { ok: true, message: `Added “${artist} — ${title}”. Run the lyrics script to fetch the text.` };
+  return { ok: true, message: `Added “${artist} — ${title}”. It’s in the list now, marked “no lyrics”, until you run the lyrics script.` };
 }
 
 /**
