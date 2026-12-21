@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { ArtistOption } from "@/lib/artists";
 import { LANGUAGE_LABELS, SONG_LANGUAGES } from "@/lib/language";
@@ -70,6 +71,14 @@ export function AddSongForm({ artists }: { artists: ArtistOption[] }) {
           className={`text-sm ${state.ok ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}
         >
           {state.message}
+          {state.link && (
+            <>
+              {" "}
+              <Link href={state.link.href} className="font-medium underline">
+                {state.link.label}
+              </Link>
+            </>
+          )}
         </p>
       )}
     </form>

@@ -13,6 +13,7 @@ import { songs } from "@/db/schema";
 import { isAdminAuthorized } from "@/lib/adminAuth";
 import { matchArtist } from "@/lib/artists";
 import { isSongLanguage } from "@/lib/language";
+import { getOpenSession } from "@/lib/sessions";
 
 // similarArtist: the save was held because an existing artist looks like the same one;
 // the form offers "use it" / "keep mine" and submits again with artistChoice.
@@ -22,6 +23,7 @@ export type FormState = {
   message: string;
   similarArtist?: string;
   saved?: { artist: string; title: string };
+  link?: { href: string; label: string };
 } | null;
 
 const MAX_NAME = 200;
@@ -109,7 +111,12 @@ export async function addSong(_prev: FormState, formData: FormData): Promise<For
   }
 
   revalidateAll();
-  return { ok: true, message: `Added “${artist} — ${title}”. It’s in the list now, marked “no lyrics”, until you run the lyrics script.` };
+  const open = await getOpenSession();
+  return {
+    ok: true,
+    message: `Added “${artist} — ${title}”. It’s in the list now, marked “no lyrics”, until you run the lyrics script.`,
+    ...(open ? { link: { href: `/sessions/${open.id}`, label: "Vote for it for the next session →" } } : {}),
+  };
 }
 
 /**

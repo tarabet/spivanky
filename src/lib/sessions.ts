@@ -12,6 +12,7 @@ import { and, asc, count, countDistinct, desc, eq, gte } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { type Session, sessions, songs, votes } from "@/db/schema";
+import { formatShortDate } from "@/lib/sessionFormat";
 import { compareSongs, hasLyricsSql } from "@/lib/songs";
 import { readVoterId } from "@/lib/voter";
 
@@ -41,11 +42,32 @@ export const getNextSession = cache(async (today: string = todayInBerlin()): Pro
   return row ?? null;
 });
 
+/** The session people can vote on right now (nearest upcoming, not closed), or null. */
+export async function getOpenSession(today: string = todayInBerlin()): Promise<Session | null> {
+  const next = await getNextSession(today);
+  return next && isVotable(next, today) ? next : null;
+}
+
 /** Is this the session people can vote on now: the nearest upcoming one, and not closed? */
 export async function isOpenForVoting(session: Session, today: string = todayInBerlin()): Promise<boolean> {
   if (!isVotable(session, today)) return false;
   const next = await getNextSession(today);
   return next?.id === session.id;
+}
+
+export type SessionStatus =
+  | { kind: "open" }
+  | { kind: "closed" } // closed early by the admin
+  | { kind: "past" }
+  | { kind: "later"; opensAfter: string }; // a later session; voting opens after `opensAfter`
+
+/** Where a session stands for voting today. Same rules as castVote. */
+export async function getSessionStatus(session: Session, today: string = todayInBerlin()): Promise<SessionStatus> {
+  if (session.date < today) return { kind: "past" };
+  if (session.votingClosed) return { kind: "closed" };
+  const next = await getNextSession(today);
+  if (next && next.id !== session.id) return { kind: "later", opensAfter: next.date };
+  return { kind: "open" };
 }
 
 export const getSession = cache(async (id: number): Promise<Session | null> => {
@@ -134,11 +156,11 @@ export async function castVote(
 ): Promise<VoteResult> {
   const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
   if (!session) return { ok: false, message: "This singing date no longer exists. Reload the page." };
-  if (!isVotable(session, today)) return { ok: false, message: "Voting for this date is closed." };
-  const next = await getNextSession(today);
-  if (next && next.id !== session.id) {
-    return { ok: false, message: `Voting for this date opens after ${next.date}.` };
+  const status = await getSessionStatus(session, today);
+  if (status.kind === "later") {
+    return { ok: false, message: `Voting for this date opens after ${formatShortDate(status.opensAfter)}.` };
   }
+  if (status.kind !== "open") return { ok: false, message: "Voting for this date is closed." };
 
   const [song] = await db.select({ id: songs.id }).from(songs).where(eq(songs.id, songId));
   if (!song) return { ok: false, message: "This song is no longer in the list. Reload the page." };
