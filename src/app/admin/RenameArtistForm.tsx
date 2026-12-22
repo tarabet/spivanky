@@ -37,7 +37,10 @@ export function RenameArtistForm({
   const target = artists.find((a) => a.name !== from && artistRelation(a.name, to) === "exact");
 
   function confirmRename(e: FormEvent<HTMLFormElement>) {
-    const what = target
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const what = submitter?.name === "mergeDuplicates"
+      ? `Rename “${from}” to “${target?.name ?? to.trim()}” and merge ${state?.mergeDuplicates} duplicate song(s) into the existing ones? Votes and lyrics are kept.`
+      : target
       ? `Merge ${fromSongs} song(s) of “${from}” into “${target.name}”?`
       : `Rename “${from}” to “${to.trim()}” on ${fromSongs} song(s)?`;
     if (!window.confirm(what)) e.preventDefault();
@@ -102,6 +105,16 @@ export function RenameArtistForm({
         >
           {pending ? "Renaming…" : target ? "Merge" : "Rename"}
         </button>
+        {state?.mergeDuplicates && !pending && (
+          <button
+            type="submit"
+            name="mergeDuplicates"
+            value="yes"
+            className="ml-0 w-full rounded-lg border border-zinc-900 px-4 py-3 font-medium sm:ml-3 sm:w-auto dark:border-zinc-100"
+          >
+            Rename and merge {state.mergeDuplicates} {state.mergeDuplicates === 1 ? "duplicate" : "duplicates"}
+          </button>
+        )}
         {state && (
           <p
             role="status"

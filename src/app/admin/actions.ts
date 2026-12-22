@@ -14,6 +14,7 @@ import { isAdminAuthorized } from "@/lib/adminAuth";
 import { matchArtist } from "@/lib/artists";
 import { isSongLanguage } from "@/lib/language";
 import { getOpenSession } from "@/lib/sessions";
+import { describeMerge, MergeError, mergeSong, mergeSongIn } from "@/lib/songMerge";
 
 // similarArtist: the save was held because an existing artist looks like the same one;
 // the form offers "use it" / "keep mine" and submits again with artistChoice.
@@ -24,6 +25,10 @@ export type FormState = {
   similarArtist?: string;
   saved?: { artist: string; title: string };
   link?: { href: string; label: string };
+  // A fix clashed with an existing song: offer to merge into it (keeps votes and lyrics).
+  mergeInto?: { id: number; label: string };
+  // An artist rename clashed on this many titles: offer "rename and merge".
+  mergeDuplicates?: number;
 } | null;
 
 const MAX_NAME = 200;
@@ -134,7 +139,7 @@ export async function renameArtist(_prev: FormState, formData: FormData): Promis
   if (to === from) return { ok: false, message: "The new name is the same as the old one." };
 
   const songsOf = (artist: string) =>
-    db.select({ title: songs.title }).from(songs).where(eq(songs.artist, artist));
+    db.select({ id: songs.id, title: songs.title }).from(songs).where(eq(songs.artist, artist));
   const fromSongs = await songsOf(from);
   if (fromSongs.length === 0) return { ok: false, message: `No songs by “${from}” any more. Reload the page.` };
 
@@ -145,38 +150,54 @@ export async function renameArtist(_prev: FormState, formData: FormData): Promis
     .filter((a) => a !== from && a.toLowerCase() === to.toLowerCase());
   if (others.length > 0) to = others[0];
 
-  const targetTitles = new Set(
+  // Same title under the target artist: those songs are duplicates of existing ones.
+  const targetSongs = new Map(
     (
       await db
-        .select({ title: songs.title })
+        .select({ id: songs.id, title: songs.title })
         .from(songs)
         .where(and(sql`lower(${songs.artist}) = lower(${to})`, sql`${songs.artist} <> ${from}`))
-    ).map((r) => r.title.toLowerCase()),
+    ).map((r) => [r.title.toLowerCase(), r.id]),
   );
-  const clashes = fromSongs.filter((s) => targetTitles.has(s.title.toLowerCase())).map((s) => `“${s.title}”`);
-  if (clashes.length > 0) {
+  const clashes = fromSongs.filter((s) => targetSongs.has(s.title.toLowerCase()));
+  if (clashes.length > 0 && formData.get("mergeDuplicates") !== "yes") {
+    const titles = clashes.map((s) => `“${s.title}”`).join(", ");
     return {
       ok: false,
-      message: `Nothing renamed: “${to}” already has ${clashes.join(", ")}. Delete the duplicate song first, then rename.`,
+      message: `“${to}” already has ${titles}. Rename and merge ${clashes.length === 1 ? "it" : "them"} into the existing ${clashes.length === 1 ? "song" : "songs"}? Votes and lyrics are kept.`,
+      mergeDuplicates: clashes.length,
     };
   }
 
-  let renamed: { id: number }[];
+  let renamed: number;
+  const merged = { moved: 0, duplicates: 0 };
   try {
-    renamed = await db.update(songs).set({ artist: to }).where(eq(songs.artist, from)).returning({ id: songs.id });
+    // One transaction: merge the duplicates into the existing songs, then rename the rest.
+    renamed = await db.transaction(async (tx) => {
+      for (const song of clashes) {
+        const r = await mergeSongIn(tx, song.id, targetSongs.get(song.title.toLowerCase())!);
+        merged.moved += r.moved;
+        merged.duplicates += r.duplicates;
+      }
+      const rows = await tx.update(songs).set({ artist: to }).where(eq(songs.artist, from)).returning({ id: songs.id });
+      return rows.length;
+    });
   } catch (err) {
-    // A clashing song was added between the check above and this update; the update is one statement, so nothing changed.
-    if (isUniqueViolation(err)) return { ok: false, message: `Nothing renamed: “${to}” already has a song with the same title.` };
+    // A clashing song was added meanwhile; the transaction rolled back, so nothing changed.
+    if (isUniqueViolation(err)) return { ok: false, message: `Nothing renamed: “${to}” just got a song with the same title. Try again.` };
+    if (err instanceof MergeError) return { ok: false, message: `Nothing renamed: ${err.message} Reload the page.` };
     throw err;
   }
   revalidateAll();
-  const n = renamed.length;
+  const songsWord = (n: number) => `${n} song${n === 1 ? "" : "s"}`;
+  const mergedNote =
+    clashes.length > 0 ? ` Merged ${songsWord(clashes.length)} into existing ones: ${describeMerge(merged)}` : "";
   return {
     ok: true,
     message:
-      targetTitles.size > 0 || others.length > 0
-        ? `Merged ${n} song${n === 1 ? "" : "s"} from “${from}” into “${to}”.`
-        : `Renamed “${from}” to “${to}” on ${n} song${n === 1 ? "" : "s"}.`,
+      targetSongs.size > 0 || others.length > 0
+        ? `Moved ${songsWord(renamed)} from “${from}” to “${to}”.${mergedNote}`
+        : `Renamed “${from}” to “${to}” on ${songsWord(renamed)}.`,
   };
 }
 
@@ -214,7 +235,20 @@ export async function updateSongDetails(id: number, _prev: FormState, formData: 
       .set({ artist, title, ...(retry ? { lyricsStatus: "pending" as const, lastError: null } : {}) })
       .where(eq(songs.id, songId));
   } catch (err) {
-    if (isUniqueViolation(err)) return { ok: false, message: `“${artist} — ${title}” is already in the list.` };
+    if (isUniqueViolation(err)) {
+      const [existing] = await db
+        .select({ id: songs.id, artist: songs.artist, title: songs.title })
+        .from(songs)
+        .where(
+          and(sql`lower(${songs.artist}) = lower(${artist})`, sql`lower(${songs.title}) = lower(${title})`, ne(songs.id, songId)),
+        );
+      const label = existing ? `${existing.artist} — ${existing.title}` : `${artist} — ${title}`;
+      return {
+        ok: false,
+        message: `“${label}” is already in the list.`,
+        ...(existing ? { mergeInto: { id: existing.id, label } } : {}),
+      };
+    }
     console.error("updateSongDetails failed", err);
     return { ok: false, message: "Could not save. Try again." };
   }
@@ -278,6 +312,27 @@ export async function resetForRefetch(id: number) {
     .set({ lyricsMd: null, lyricsStatus: "pending", lyricsSource: null, lastError: null })
     .where(eq(songs.id, songId));
   revalidateAll();
+}
+
+/**
+ * Merge this song into another (form field "into": the other song's id): its votes move
+ * there, and its lyrics if the other has none. Then opens the other song.
+ */
+export async function mergeSongs(fromId: number, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const from = parseId(fromId);
+  const into = Number(formData.get("into"));
+  if (!Number.isInteger(into) || into <= 0) return { ok: false, message: "Choose the song to merge into." };
+  let result;
+  try {
+    result = await mergeSong(from, into);
+  } catch (err) {
+    if (err instanceof MergeError) return { ok: false, message: err.message };
+    console.error("mergeSongs failed", err);
+    return { ok: false, message: "Could not merge. Try again." };
+  }
+  revalidateAll();
+  redirect(`/admin/songs/${into}?merged=${result.moved}.${result.duplicates}`);
 }
 
 export async function deleteSong(id: number) {

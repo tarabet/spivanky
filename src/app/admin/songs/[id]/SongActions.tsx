@@ -18,13 +18,19 @@ export function SongActions({
   refetch,
   remove,
   label,
+  votes,
 }: {
   canMarkReviewed: boolean;
   markReviewed: Action;
   refetch: Action;
   remove: Action;
   label: string;
+  votes: number;
 }) {
+  const deleteText =
+    votes > 0
+      ? `“${label}” has ${votes} ${votes === 1 ? "vote" : "votes"}. Deleting it deletes them too. To keep them, cancel and use “Merge into another song” instead.\n\nDelete it for good?`
+      : `Delete “${label}” for good?`;
   return (
     <div className="flex flex-wrap gap-3">
       {canMarkReviewed && (
@@ -35,7 +41,7 @@ export function SongActions({
       <form action={refetch} onSubmit={confirmed(`Clear the lyrics of “${label}” and queue it for the lyrics script?`)}>
         <button className={`${buttonClass} border-zinc-400`}>Re-fetch</button>
       </form>
-      <form action={remove} onSubmit={confirmed(`Delete “${label}” for good?`)}>
+      <form action={remove} onSubmit={confirmed(deleteText)}>
         <button className={`${buttonClass} border-red-600 text-red-700 dark:text-red-400`}>Delete</button>
       </form>
     </div>
