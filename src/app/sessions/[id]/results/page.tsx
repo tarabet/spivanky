@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HomeButton } from "@/components/HomeButton";
 import { formatSessionDate, sessionHeading } from "@/lib/sessionFormat";
 import {
   getResults,
@@ -62,13 +63,14 @@ async function Results({ params }: { params: PageProps<"/sessions/[id]/results">
 
   return (
     <>
-      <nav className="flex min-h-14 items-center px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1">
+      <nav className="flex min-h-14 items-center justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1">
         <Link
           href={status.kind === "past" ? "/" : `/sessions/${session.id}`}
           className="-ml-2 flex h-11 items-center gap-1 rounded-lg px-3 text-lg font-medium active:bg-zinc-200 dark:active:bg-zinc-800"
         >
           <span aria-hidden="true">←</span> {open ? "Back to voting" : "Back"}
         </Link>
+        <HomeButton />
       </nav>
 
       <header className="px-4 pb-3">

@@ -28,15 +28,27 @@ export async function NextSessionButton() {
 
   const picked = (await getMyVotes(session.id)).length;
   return (
-    <Link
-      href={`/sessions/${session.id}`}
-      className="mx-4 mt-3 block rounded-xl bg-green-700 px-4 py-3 text-white active:bg-green-800"
-    >
-      <span className="block text-lg font-semibold">Vote for the next session →</span>
-      <span className="block text-base text-green-50">
-        {when}
-        {picked > 0 && ` · you picked ${picked}`}
-      </span>
-    </Link>
+    <div className="mx-4 mt-3 flex gap-2">
+      <Link
+        href={`/sessions/${session.id}`}
+        className="block min-w-0 flex-1 rounded-xl bg-green-700 px-4 py-3 text-white active:bg-green-800"
+      >
+        <span className="block text-lg font-semibold">Vote for the next session →</span>
+        <span className="block text-base text-green-50">
+          {when}
+          {picked > 0 && ` · you picked ${picked}`}
+        </span>
+      </Link>
+      {/* Straight to the current results, without going through the voting page. */}
+      <Link
+        href={`/sessions/${session.id}/results`}
+        className="flex w-24 shrink-0 flex-col items-center justify-center rounded-xl border-2 border-green-700 px-2 text-center text-base font-semibold leading-tight text-green-800 active:bg-green-50 dark:text-green-300 dark:active:bg-green-950"
+      >
+        <span aria-hidden="true" className="text-xl">
+          📊
+        </span>
+        Results
+      </Link>
+    </div>
   );
 }

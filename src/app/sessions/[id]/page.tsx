@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { BackButton } from "@/components/BackButton";
+import { HomeButton } from "@/components/HomeButton";
 import { formatSessionDate, formatShortDate, sessionHeading } from "@/lib/sessionFormat";
 import { getMyVotes, getSession, getSessionStatus, getVoteCounts, type SessionStatus, todayInBerlin } from "@/lib/sessions";
 import { getPublicSongs } from "@/lib/songs";
@@ -19,8 +20,9 @@ export async function generateMetadata(props: PageProps<"/sessions/[id]">): Prom
 export default function SessionPage(props: PageProps<"/sessions/[id]">) {
   return (
     <main className="mx-auto w-full max-w-2xl pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <nav className="flex min-h-14 items-center px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1">
+      <nav className="flex min-h-14 items-center justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1">
         <BackButton />
+        <HomeButton />
       </nav>
       <Suspense fallback={<p className="px-4 py-8 text-zinc-500">Loading…</p>}>
         <Session params={props.params} />

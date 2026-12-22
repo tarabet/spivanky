@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HomeButton } from "@/components/HomeButton";
 import { formatSessionDate } from "@/lib/sessionFormat";
 import { getSessionStatus, listSessions, todayInBerlin } from "@/lib/sessions";
 import { createSession } from "./actions";
@@ -20,11 +21,14 @@ function nextSaturday(today: string): string {
 export default function AdminSessionsPage() {
   return (
     <main className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6">
-      <header className="flex items-baseline justify-between gap-4">
+      <header className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Sessions</h1>
-        <Link href="/admin" className="text-sm text-zinc-600 underline dark:text-zinc-400">
-          ← Songs
-        </Link>
+        <span className="flex items-center gap-4 text-sm">
+          <Link href="/admin" className="text-zinc-600 underline dark:text-zinc-400">
+            ← Songs
+          </Link>
+          <HomeButton />
+        </span>
       </header>
 
       <section className="space-y-3">

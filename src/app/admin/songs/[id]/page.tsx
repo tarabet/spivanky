@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HomeButton } from "@/components/HomeButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { songs } from "@/db/schema";
@@ -21,9 +22,12 @@ export const metadata: Metadata = { title: "Edit song · Admin" };
 export default function EditSongPage(props: PageProps<"/admin/songs/[id]">) {
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6">
-      <Link href="/admin" className="inline-block py-2 text-sm text-zinc-600 underline dark:text-zinc-400">
-        ← All songs
-      </Link>
+      <div className="flex items-center justify-between gap-4">
+        <Link href="/admin" className="inline-block py-2 text-sm text-zinc-600 underline dark:text-zinc-400">
+          ← All songs
+        </Link>
+        <HomeButton />
+      </div>
       <Suspense fallback={<p className="text-zinc-500">Loading song…</p>}>
         <SongEditor params={props.params} searchParams={props.searchParams} />
       </Suspense>

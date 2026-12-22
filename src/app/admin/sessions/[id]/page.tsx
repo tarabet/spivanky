@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HomeButton } from "@/components/HomeButton";
 import { formatSessionDate } from "@/lib/sessionFormat";
 import { getSession, getSessionDevices, getSessionStatus, getSessionTotals, todayInBerlin } from "@/lib/sessions";
 import { deleteDeviceVotes, deleteSession, setVotingClosed, updateSession } from "../actions";
@@ -24,9 +25,12 @@ const berlinTime = new Intl.DateTimeFormat("en-GB", {
 export default function AdminSessionPage(props: PageProps<"/admin/sessions/[id]">) {
   return (
     <main className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6">
-      <Link href="/admin/sessions" className="text-sm text-zinc-600 underline dark:text-zinc-400">
-        ← Sessions
-      </Link>
+      <div className="flex items-center justify-between gap-4">
+        <Link href="/admin/sessions" className="text-sm text-zinc-600 underline dark:text-zinc-400">
+          ← Sessions
+        </Link>
+        <HomeButton />
+      </div>
       <Suspense fallback={<p className="text-zinc-500">Loading…</p>}>
         <SessionAdmin params={props.params} />
       </Suspense>

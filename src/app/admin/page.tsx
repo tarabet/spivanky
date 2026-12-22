@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { HomeButton } from "@/components/HomeButton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { db } from "@/db";
 import { LYRICS_STATUSES, type LyricsStatus, songs } from "@/db/schema";
@@ -17,15 +18,13 @@ export const metadata: Metadata = { title: "Admin" };
 export default function AdminPage(props: PageProps<"/admin">) {
   return (
     <main className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6">
-      <header className="flex items-baseline justify-between gap-4">
+      <header className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">Spivanky admin</h1>
-        <span className="flex gap-4 text-sm">
+        <span className="flex items-center gap-4 text-sm">
           <Link href="/admin/sessions" className="font-medium underline">
             Sessions
           </Link>
-          <Link href="/" className="text-zinc-600 underline dark:text-zinc-400">
-            Public list →
-          </Link>
+          <HomeButton />
         </span>
       </header>
 
