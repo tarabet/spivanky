@@ -8,7 +8,7 @@
 // - One vote per device per song per session (unique index); no limit on songs.
 // - Songs without lyrics can be voted for.
 
-import { and, asc, count, countDistinct, desc, eq, gte } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gte, max, min } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { type Session, sessions, songs, votes } from "@/db/schema";
@@ -136,6 +136,24 @@ export function rankResults<T extends { votes: number }>(rows: T[]): (T & { plac
     if (i === 0 || rows[i - 1].votes !== row.votes) place = i + 1;
     return { ...row, place };
   });
+}
+
+export type SessionDevice = { clientId: string; votes: number; firstVote: Date; lastVote: Date };
+
+/** Devices that voted in a session, newest first (for spotting and removing spam in admin). */
+export async function getSessionDevices(sessionId: number): Promise<SessionDevice[]> {
+  const rows = await db
+    .select({
+      clientId: votes.clientId,
+      votes: count(),
+      firstVote: min(votes.createdAt),
+      lastVote: max(votes.createdAt),
+    })
+    .from(votes)
+    .where(eq(votes.sessionId, sessionId))
+    .groupBy(votes.clientId)
+    .orderBy(desc(min(votes.createdAt)));
+  return rows.map((r) => ({ ...r, firstVote: r.firstVote!, lastVote: r.lastVote! }));
 }
 
 export type SessionSummary = Session & { votes: number; voters: number };

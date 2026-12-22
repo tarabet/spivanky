@@ -19,9 +19,14 @@ export default function AdminPage(props: PageProps<"/admin">) {
     <main className="mx-auto w-full max-w-4xl space-y-8 px-4 py-6">
       <header className="flex items-baseline justify-between gap-4">
         <h1 className="text-2xl font-bold">Spivanky admin</h1>
-        <Link href="/" className="text-sm text-zinc-600 underline dark:text-zinc-400">
-          Public list →
-        </Link>
+        <span className="flex gap-4 text-sm">
+          <Link href="/admin/sessions" className="font-medium underline">
+            Sessions
+          </Link>
+          <Link href="/" className="text-zinc-600 underline dark:text-zinc-400">
+            Public list →
+          </Link>
+        </span>
       </header>
 
       <section className="space-y-3">
