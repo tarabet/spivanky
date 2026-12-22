@@ -120,6 +120,24 @@ export const getResults = cache(async (sessionId: number): Promise<ResultRow[]> 
   return rows.sort((a, b) => b.votes - a.votes || compareSongs(a, b));
 });
 
+/** Total votes and distinct voters (devices) in one session. */
+export const getSessionTotals = cache(async (sessionId: number): Promise<{ votes: number; voters: number }> => {
+  const [row] = await db
+    .select({ votes: count(), voters: countDistinct(votes.clientId) })
+    .from(votes)
+    .where(eq(votes.sessionId, sessionId));
+  return row ?? { votes: 0, voters: 0 };
+});
+
+/** Places with ties shared ("1, 2, 2, 4") for rows already sorted by votes, highest first. */
+export function rankResults<T extends { votes: number }>(rows: T[]): (T & { place: number })[] {
+  let place = 0;
+  return rows.map((row, i) => {
+    if (i === 0 || rows[i - 1].votes !== row.votes) place = i + 1;
+    return { ...row, place };
+  });
+}
+
 export type SessionSummary = Session & { votes: number; voters: number };
 
 /** All sessions, newest first, with their vote and voter (device) counts. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EmptyFilterMessage, FilterChip, NoLyricsBadge, SongFilters, useSongFilter } from "@/components/SongFilters";
 import type { SongListItem } from "@/lib/songs";
 import { setVote } from "../actions";
@@ -24,6 +24,24 @@ export function VoteList({ sessionId, songs, counts: initialCounts, mine: initia
   const [leaving, setLeaving] = useState(false);
   const filter = useSongFilter(songs, null);
   const router = useRouter();
+
+  // Next.js (cacheComponents) keeps this page mounted but hidden after navigating away, with
+  // its state. So: take fresh server data when it arrives (a new visit renders new props),
+  // and reset the "Saving…" button and the message when the page is hidden.
+  const [serverData, setServerData] = useState({ initialCounts, initialMine });
+  if (serverData.initialCounts !== initialCounts || serverData.initialMine !== initialMine) {
+    setServerData({ initialCounts, initialMine });
+    setCounts(initialCounts);
+    setMine(new Set(initialMine));
+  }
+
+  useLayoutEffect(
+    () => () => {
+      setLeaving(false);
+      setMessage(null);
+    },
+    [],
+  );
 
   useEffect(() => () => clearTimeout(messageTimer.current), []);
 

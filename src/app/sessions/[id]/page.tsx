@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -75,6 +76,12 @@ async function Session({ params }: { params: PageProps<"/sessions/[id]">["params
         >
           {statusText(status, session.date, today)}
         </p>
+        <Link
+          href={`/sessions/${session.id}/results`}
+          className="mt-2 inline-flex min-h-11 items-center text-base font-medium underline underline-offset-4"
+        >
+          See results →
+        </Link>
       </header>
       <VoteList sessionId={session.id} songs={songs} counts={counts} mine={mine} open={status.kind === "open"} />
     </>

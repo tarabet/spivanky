@@ -17,11 +17,11 @@ export async function NextSessionButton() {
   if (!isVotable(session, today)) {
     return (
       <Link
-        href={`/sessions/${session.id}`}
+        href={`/sessions/${session.id}/results`}
         className="mx-4 mt-3 block rounded-xl bg-zinc-100 px-4 py-3 text-zinc-700 active:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:active:bg-zinc-800"
       >
         <span className="block text-lg font-semibold">Next session: {when}</span>
-        <span className="block text-base">Voting closed · see the votes →</span>
+        <span className="block text-base">Voting closed · see the results →</span>
       </Link>
     );
   }
